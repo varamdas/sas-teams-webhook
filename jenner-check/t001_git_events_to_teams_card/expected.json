@@ -1,0 +1,20 @@
+{
+  "_captured_at": "2026-11-29T07:25:53.992395Z",
+  "_captured_run_id": "r_0a83b0b67a144e698bbad25c8afb8998",
+  "status": "ok",
+  "exit_code": 0,
+  "log_contains": [
+    "NOTE: The data set WORK.WINDOW_VALUE has 1 observations and 1 variables.",
+    "alice, bob, carol",
+    "Add JSON parsing step, Fix weekly window filter",
+    "NOTE: Deleting WORK.DATE_COMMIT (memtype=DATA)."
+  ],
+  "log_does_not_contain": [
+    "ERROR:",
+    "[JENNER-ERROR"
+  ],
+  "diagnostics": {
+    "parse_warnings": [],
+    "runtime_warnings": []
+  }
+}

@@ -1,0 +1,392 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3
+4          /* Macro variables the program expects the user to set (see Code/README.md). */
+5          %let user=varamdas;
+6          %let repo=teams-webhook-test;
+7          %let token=XXXXXXXX;
+8          %let weekly_wind="N";
+9
+10         /* Stand-in for the datasets that libname git json fileref=resp builds from the
+11            GitHub events response: small hand-written rows with the same variable names. */
+12         libname git ".";
+NOTE: Library GIT assigned path=..
+13
+14         data git.root;
+15           input ordinal_root id :$12. type :$12. created_at :$20.;
+16           datalines;
+21         ;
+22         run;
+NOTE: DATA GIT.ROOT
+
+NOTE: Processing inline DATALINES (4 lines)
+
+NOTE: The data set GIT.ROOT has 4 observations and 4 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+23
+24         data git.actor;
+25           input ordinal_root ordinal_actor id login :$12. display_login :$12. url :$40. gravatar_id :$4. avatar_url :$40.;
+26           datalines;
+31         ;
+32         run;
+NOTE: DATA GIT.ACTOR
+
+NOTE: Processing inline DATALINES (4 lines)
+
+NOTE: The data set GIT.ACTOR has 4 observations and 8 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+33
+34         data git.payload;
+35           input ordinal_root ordinal_payload;
+36           datalines;
+41         ;
+42         run;
+NOTE: DATA GIT.PAYLOAD
+
+NOTE: Processing inline DATALINES (4 lines)
+
+NOTE: The data set GIT.PAYLOAD has 4 observations and 2 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+43
+44         data git.payload_commits;
+45           length message $40;
+46           input ordinal_payload ordinal_commits url :$30. message & $40.;
+47           datalines;
+50         ;
+51         run;
+NOTE: DATA GIT.PAYLOAD_COMMITS
+
+NOTE: Processing inline DATALINES (2 lines)
+
+NOTE: The data set GIT.PAYLOAD_COMMITS has 2 observations and 4 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+52
+53         data git.payload_issue;
+54           length title $40;
+55           input ordinal_payload id url :$30. title & $40.;
+56           datalines;
+58         ;
+59         run;
+NOTE: DATA GIT.PAYLOAD_ISSUE
+
+NOTE: Processing inline DATALINES (1 lines)
+
+NOTE: The data set GIT.PAYLOAD_ISSUE has 1 observations and 4 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+60
+61         /* Takes the dataset that includes all the users who have interacted with the repository
+62         	and joins this with the root dataset that includes a lot of information, but mainly
+63         	the date of various actions on the repository. */
+64         data actor_date;
+65         	merge git.actor(drop=gravatar_id avatar_url) git.root(rename=(id=root_id));
+66         	by ordinal_root;
+67         run;
+NOTE: DATA WORK.ACTOR_DATE
+
+
+NOTE: There were 4 observations read from the data set GIT.ACTOR.
+NOTE: There were 4 observations read from the data set GIT.ROOT.
+NOTE: The data set WORK.ACTOR_DATE has 4 observations and 9 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+68
+69         /* Takes the merged dataset from the previous step and merges with the payload dataset
+70         	to bring in the payload identifier variable, ordinal_payload. */
+71         data date_payload;
+72         	merge actor_date git.payload(keep=ordinal_root ordinal_payload);
+73         	by ordinal_root;
+74         run;
+NOTE: DATA WORK.DATE_PAYLOAD
+
+
+NOTE: There were 4 observations read from the data set WORK.ACTOR_DATE.
+NOTE: There were 4 observations read from the data set GIT.PAYLOAD.
+NOTE: The data set WORK.DATE_PAYLOAD has 4 observations and 10 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+75
+76         /* Deletes dataset that is not needed going forward. */
+77         proc delete data=actor_date;
+78
+79         /* Merges the dataset created in the prior data step with the dataset containing the content
+80         	of any commits that have occurred in the past 90 days (as per GitHub documentation). */
+81         data date_commit;
+NOTE: PROC DELETE datasets=actor_date
+
+NOTE: Deleting WORK.ACTOR_DATE (memtype=DATA).
+82         	merge date_payload git.payload_commits(rename=(url=commit_url));
+83         	by ordinal_payload;
+84         run;
+NOTE: DATA WORK.DATE_COMMIT
+
+
+NOTE: There were 4 observations read from the data set WORK.DATE_PAYLOAD.
+NOTE: There were 2 observations read from the data set GIT.PAYLOAD_COMMITS.
+NOTE: The data set WORK.DATE_COMMIT has 4 observations and 13 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+85
+86         /* Deletes dataset that is not needed going forward. */
+87         proc delete data=date_payload;
+88
+89         /* Merges dataset from prior data step with dataset containing content of any issues that have
+90         	been raised in the past 90 days. Additionally, creates variables for filtering by date if
+91         	the macro controlling the week window is activated. If the macro is activated, conditional
+92         	logic is applied to filter the final table used for building the JSON. If not, all information
+93         	from the past 90 days is included. */
+94         data activity_table;
+NOTE: PROC DELETE datasets=date_payload
+
+NOTE: Deleting WORK.DATE_PAYLOAD (memtype=DATA).
+95         	merge date_commit git.payload_issue(rename=(url=issue_url id=issue_id));
+96         	by ordinal_payload;
+97         	date = input(scan(created_at, 1, 'T'),YYMMDD10.);
+98         	wk = week(date, 'u');
+99         	yr = year(date);
+100        	format date YYMMDD10.;
+101        	if upcase(&weekly_wind) = 'Y' then do;
+102        		if wk = week(today()) & yr = year(today()) then output;
+103        	end;
+104        	else output;
+105        run;
+NOTE: DATA WORK.ACTIVITY_TABLE
+
+
+NOTE: There were 4 observations read from the data set WORK.DATE_COMMIT.
+NOTE: There were 1 observations read from the data set GIT.PAYLOAD_ISSUE.
+NOTE: The data set WORK.ACTIVITY_TABLE has 4 observations and 19 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+106
+107        /* Deletes dataset that is not needed going forward. */
+108        proc delete data=date_commit;
+109
+110        /* Creates a small dataset that houses value indicating the time window being applied. */
+111        data window_value;
+NOTE: PROC DELETE datasets=date_commit
+
+NOTE: Deleting WORK.DATE_COMMIT (memtype=DATA).
+112        	if upcase(&weekly_wind) = 'Y' then
+113        		window_ind = "WEEK";
+114        	else window_ind = "LIFETIME";
+115        run;
+NOTE: DATA WORK.WINDOW_VALUE
+
+
+NOTE: The data set WORK.WINDOW_VALUE has 1 observations and 1 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+116
+117        /* Creates dataset containing metrics for number of events grouped by type. If an event does not
+118        	fall into a push or issue category, it is in the misc category. */
+119        data gitstats;
+120        	set activity_table end=last;
+121        	keep pushCount issueCount miscCount;
+122        	if type="PushEvent" then
+123        		pushCount + 1;
+124        	else if type = "IssuesEvent" then
+125        		issueCount + 1;
+126        	else miscCount + 1;
+127        	if last then output;
+128        run;
+NOTE: DATA WORK.GITSTATS
+
+
+NOTE: There were 4 observations read from the data set WORK.ACTIVITY_TABLE.
+NOTE: The data set WORK.GITSTATS has 1 observations and 3 variables.
+NOTE: DATA elapsed:
+  wall  0.00 seconds
+  cpu   0.00 seconds
+129
+130        /* Create output macros and set initial values to the date, 0s, or NA. */
+131        %let runDate=%sysfunc(today(),YYMMDD10.);
+132        %let contributors=NA;
+133        %let push=0;
+134        %let issue=0;
+135        %let misc=0;
+136        %let commitMessage=NA;
+137        %let issueTitle=NA;
+138
+139        /* Takes the window value from the window_value dataset and assigns it to a macro variable that will be passed
+140        	into the input JSON. */
+141        proc sql noprint;
+142        	select window_ind into :window separated by ''
+143        	from window_value;
+144        quit;
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+145        %Put &window;
+146
+147        /* Takes the pushCount value from gitStats and assigns it to a macro variable that will be passed
+148        	into the input JSON. */
+149        proc sql noprint;
+150        	select pushCount into :push separated by ''
+151        	from gitstats;
+152        quit;
+LIFE
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+153        %Put &push;
+154
+155        /* Takes the issueCount value from gitStats and assigns it to a macro variable that will be passed
+156        	into the input JSON. */
+157        proc sql noprint;
+158        	select issueCount into :issue separated by ''
+159        	from gitstats;
+160        quit;
+2
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+161        %Put &issue;
+162
+163        /* Takes the miscCount value from gitStats and assigns it to a macro variable that will be passed
+164        	into the input JSON. */
+165        proc sql noprint;
+166        	select miscCount into :misc separated by ''
+167        	from gitstats;
+168        quit;
+1
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+169        %Put &misc;
+170
+171        /* Takes the names of contributors from the activity table dataset and createst a list macro variable
+172        	that will be passed into the input JSON. This list only contains a name once, even if a user has
+173        	contributed multiple times in the specified time window. */
+174        proc sql noprint;
+175        	select distinct(display_login) into :contributors separated by ', '
+176        	from activity_table;
+177        quit;
+1
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+178        %put &contributors;
+179
+180        /* Takes the commit messages from the activity table dataset and createst a list macro variable
+181        	that will be passed into the input JSON. */
+182        proc sql noprint;
+183        	select message into :commitMessage separated by ', '
+184        	from activity_table
+185        	where not missing(message);
+186        quit;
+alice, bob, carol
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+187        %put &commitMessage;
+188
+189        /* Takes the titles of any raised issues from the activity table dataset and createst a list macro variable
+190        	that will be passed into the input JSON. */
+191        proc sql noprint;
+192        	select title into :issueTitle separated by ', '
+193        	from activity_table
+194        	where not missing(title);
+195        quit;
+Add JSON parsing step, Fix weekly window filter
+NOTE: PROC SQL 
+
+NOTE: PROC SQL statement used.
+196        %put &issueTitle;
+197
+198        /* Creates macro variable to hold input JSON for the Teams webhook. All macro variables are wrapped in
+199        	%bquote() to ensure the macro variables are processed properly. */
+200        %let json={
+201        	"@type": "MessageCard",
+202        	"@context": "https://schema.org/extensions",
+203        	"summary": "Issue 176715375",
+204        	"themeColor": "0078D7",
+205        	"title": "Repository %bquote(&repo) Summary",
+206        	"sections": [
+207        		{
+208        			"activityTitle": "Activity Report",
+209        			"activitySubtitle": "Week of Activity",
+210        			"activityImage": "https://github.githubassets.com/images/modules/logos_page/GitHub-Mark.png",
+211        			"facts": [
+212        				{
+213        					"name": "Contributors:",
+214        					"value": "%bquote(&contributors)"
+215        				},
+216        				{
+217        					"name": "Number of Pushes:",
+218        					"value": "%bquote(&push)"
+219        				},
+220                        {
+221                            "name": "Number of Issues Raised:",
+222                            "value": "%bquote(&issue)"
+223                        },
+224                        {
+225                            "name": "Number of Misc. Events:",
+226                            "value": "%bquote(&misc)"
+227                        },
+228                        {
+229                            "name": "List of Commit Messages:",
+230                            "value": "%bquote(&commitMessage)"
+231                        },
+232                        {
+233                            "name": "List of Issue Topics:",
+234                            "value": "%bquote(&issueTitle)"
+235                        }
+236        			],
+237        			"text": "Summary of activity for the %bquote(&repo) repository for the following timeframe: <b>%bquote(&window)</b>"
+238        		}
+239        	],
+240        	"potentialAction": [
+241                {
+242                    "@type": "OpenUri",
+243                    "name": "Open Repository",
+244                    "targets": [
+245                        {
+246                            "os": "default",
+247                            "uri": "https://github.com/varamdas/teams-webhook-test"
+248                        }
+249                    ]
+250                },
+251        		{
+252        			"@type": "OpenUri",
+253        			"name": "View Issues",
+254        			"targets": [
+255        				{
+256        					"os": "default",
+257        					"uri": "https://github.com/varamdas/teams-webhook-test/issues"
+258        				}
+259        			]
+260        		},
+261                {
+262                    "@type": "OpenUri",
+263                    "name": "View Commits",
+264                    "targets": [
+265                        {
+266                            "os": "default",
+267                            "uri": "https://github.com/varamdas/teams-webhook-test/commits"
+268                        }
+269                    ]
+270                }
+271        	]
+272        };
+273        /* Takes the json macro we created above and applies other functions to process the macro variables. Thus,
+274        	the resulting json stored in the "qjson" macro has all macro variables resolved and
+275        	is populated with the appropriate values. */
+276
+277        %let qjson = %tslit(%superq(json));
+Card shows wrong week
