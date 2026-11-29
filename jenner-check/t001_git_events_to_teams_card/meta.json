@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_git_events_to_teams_card",
+  "source_file": "Code/git_teams_code.sas",
+  "source_blob_sha": "af390470393956d4b7707152237be7e27ac068af",
+  "source_commit": "893e70d348020f3dfed38746791f7c43d797a85a",
+  "notes": "Lines 20-236 of git_teams_code.sas unchanged (the merges, window flag, event counts, macro-variable lists and Teams card JSON build). The GitHub GET and Teams POST (PROC HTTP) are not part of the bundle; autoexec.sas supplies a few hand-written rows shaped like the datasets the JSON libname produces, plus the user/repo/token/weekly_wind macro variables."
+}
